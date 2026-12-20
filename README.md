@@ -116,10 +116,11 @@ slow the clock down so those angles look familiar again.
 </details>
 
 ### 🧪 Is the math right?
-`pytest` runs 111 checks, and CI runs them on every push. Among them:
+`pytest` runs 113 checks, and CI runs them on every push. Among them:
 - **RoPE's key property:** the score between positions *m* and *n* depends only on *m − n*.
 - **Rotation keeps vector length**, so spinning never stretches a word.
 - **Matches two independent references:** the complex-number formula and Hugging Face Llama's `rotate_half`.
+- **Checked against the real thing:** `tests/test_rope_hf.py` runs the transformers `LlamaRotaryEmbedding` on CPU (no weights) and compares outputs within 1e-5. They match, because this repo uses the same half-split layout (dim *i* pairs with *i + d/2*). The original RoFormer paper pairs adjacent dims (0,1), (2,3) instead. That layout gives different numbers, and the test shows it is the same rotation once the dims are reordered, so checkpoints trained with one layout need their weights permuted to run with the other.
 - **My attention equals PyTorch's built-in `scaled_dot_product_attention`**, with and without RoPE and masking.
 - **The causal mask hides the future:** changing the last word never changes earlier outputs.
 
