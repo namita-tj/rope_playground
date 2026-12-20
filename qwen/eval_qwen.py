@@ -1,8 +1,11 @@
-"""Long-context perplexity of Qwen2.5-0.5B: no scaling vs PI vs NTK vs YaRN.
+"""Long-context perplexity: no scaling vs PI vs NTK vs YaRN on a real small model.
 
-Usage (Colab T4):  python qwen/eval_qwen.py --lengths 2048 8192 32768 --factors 2 4
+Default model is TinyLlama-1.1B, trained on 2048 tokens, so 4k/8k/16k really are 2x/4x/8x beyond
+training and fit a free Colab T4 (fp16, memory-efficient SDPA). Qwen2.5-0.5B (trained on 32k) also
+works (--model Qwen/Qwen2.5-0.5B --trained-ctx 32768) but needs >32k tokens and a bigger GPU.
+
+Usage (Colab T4):  python qwen/eval_qwen.py
 Writes results/qwen/results.json, results.md and perplexity_vs_length.png.
-The model's trained context is 32768, so lengths above that are the "beyond training" case.
 """
 import argparse, json, math, random
 from pathlib import Path
@@ -10,8 +13,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-MODEL = "Qwen/Qwen2.5-0.5B"
-TRAINED_CTX = 32768
+MODEL = "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T"
+TRAINED_CTX = 2048
 OUT = Path(__file__).resolve().parent.parent / "results" / "qwen"
 
 
@@ -56,7 +59,7 @@ def load_model(method, factor, device):
             if method == "ntk":
                 cfg.rope_scaling = None
         cfg.max_position_embeddings = int(TRAINED_CTX * max(factor, 1))
-    model = AutoModelForCausalLM.from_pretrained(MODEL, config=cfg, torch_dtype=torch.bfloat16 if device == "cuda" else torch.float32,
+    model = AutoModelForCausalLM.from_pretrained(MODEL, config=cfg, torch_dtype=torch.float16 if device == "cuda" else torch.float32,
                                                  attn_implementation="sdpa").to(device).eval()
     return model
 
@@ -76,11 +79,15 @@ def window_nll(model, ids, device, chunk=2048):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lengths", type=int, nargs="+", default=[2048, 8192, 32768])
-    ap.add_argument("--factors", type=float, nargs="+", default=[2, 4])
+    ap.add_argument("--lengths", type=int, nargs="+", default=[2048, 4096, 8192, 16384])
+    ap.add_argument("--factors", type=float, nargs="+", default=[2, 4, 8])
     ap.add_argument("--windows", type=int, default=4, help="windows per length")
+    ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--trained-ctx", type=int, default=TRAINED_CTX)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    global MODEL, TRAINED_CTX
+    MODEL, TRAINED_CTX = a.model, a.trained_ctx
     seed_all(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     from transformers import AutoTokenizer
@@ -110,8 +117,10 @@ def write_report(rows, lengths):
     import matplotlib.pyplot as plt
     labels = sorted({(r["method"], r["factor"]) for r in rows}, key=lambda x: (x[1], x[0]))
     md = ["| Method | factor | " + " | ".join(str(L) for L in lengths) + " |", "| --- | ---: |" + " ---: |" * len(lengths)]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
-    for ax, fac in zip(axes, sorted({f for _, f in labels if f > 1})):
+    facs = sorted({f for _, f in labels if f > 1})
+    fig, axes = plt.subplots(1, len(facs), figsize=(5.5 * len(facs), 4), sharey=True, squeeze=False)
+    axes = axes[0]
+    for ax, fac in zip(axes, facs):
         for m, f in labels:
             if f not in (1, fac):
                 continue

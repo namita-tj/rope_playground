@@ -124,16 +124,17 @@ slow the clock down so those angles look familiar again.
 - **My attention equals PyTorch's built-in `scaled_dot_product_attention`**, with and without RoPE and masking.
 - **The causal mask hides the future:** changing the last word never changes earlier outputs.
 
-### 🦙 Does it hold on a real model? (Qwen2.5-0.5B)
-`qwen/eval_qwen.py` measures perplexity on WikiText-103 at several lengths for no scaling, Position Interpolation, NTK and YaRN (factors 2 and 4) on the real Qwen2.5-0.5B (trained context 32,768). PI and YaRN use Hugging Face's `rope_scaling`; static NTK is done by raising `rope_theta` with the same formula as `positional_encodings.py`. Logits are computed in chunks so 32k tokens fit on a T4.
+### 🦙 Does it hold on a real model? (TinyLlama-1.1B)
+`qwen/eval_qwen.py` measures perplexity on WikiText-103 at 2k, 4k, 8k and 16k tokens for no scaling, Position Interpolation, NTK and YaRN (factors 2, 4, 8) on a real model. I use TinyLlama-1.1B because it was trained on only 2048 tokens, so 4k, 8k and 16k really are 2×, 4× and 8× beyond training, and it fits a free T4. My first pick, Qwen2.5-0.5B, was trained on 32k tokens, so anything a T4 can hold would have tested nothing (it is still available through `--model Qwen/Qwen2.5-0.5B --trained-ctx 32768`). PI and YaRN use Hugging Face's `rope_scaling`; static NTK raises `rope_theta` with the same formula as `positional_encodings.py`. Runs in fp16 because a T4 has no bf16, and logits are computed in chunks.
 
-Run it on a free Colab T4 (about 30-45 min; lengths 2k, 8k, 32k, 7 configs, 4 windows each):
+Colab (T4 runtime, about 15-25 min):
 ```
-!git clone https://github.com/namita-tj/rope_playground && cd rope_playground
+!git clone https://github.com/namita-tj/rope_playground
+%cd rope_playground
 !pip install -q -r qwen/requirements.txt
-!python qwen/eval_qwen.py --lengths 2048 8192 32768 --factors 2 4
+!python qwen/eval_qwen.py
 ```
-Then download `results/qwen/` and commit it. To test beyond the trained length (65,536 tokens) use an A100 or add `--lengths 65536 --windows 2`.
+Then download `results/qwen/` and commit it.
 
 **Results:** _pending a Colab run, table goes here (`results/qwen/results.md`, plot `results/qwen/perplexity_vs_length.png`)._
 **Limitations:** one model, one text source, a handful of windows, one seed.
