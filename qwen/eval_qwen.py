@@ -13,8 +13,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-MODEL = "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T"
-TRAINED_CTX = 2048
+DEFAULT_MODEL = "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T"
+DEFAULT_TRAINED_CTX = 2048
 OUT = Path(__file__).resolve().parent.parent / "results" / "qwen"
 
 
@@ -35,9 +35,9 @@ def load_tokens(tok, n_needed):
     return ids
 
 
-def load_model(method, factor, device):
+def load_model(model_name, trained_ctx, method, factor, device):
     from transformers import AutoConfig, AutoModelForCausalLM
-    cfg = AutoConfig.from_pretrained(MODEL)
+    cfg = AutoConfig.from_pretrained(model_name)
     if method != "none":
         # "pi" = HF "linear", "ntk" = HF "dynamic" is NOT the same; static NTK is emulated by
         # raising rope_theta with the NTK-aware formula (dim/(dim-2) exponent), like the repo's ntk.
@@ -50,7 +50,7 @@ def load_model(method, factor, device):
             params.update(rope_type="default", rope_theta=theta * factor ** (head_dim / (head_dim - 2)))
         elif method == "yarn":
             params.update(rope_type="yarn", factor=float(factor),
-                          original_max_position_embeddings=TRAINED_CTX)
+                          original_max_position_embeddings=trained_ctx)
         if hasattr(cfg, "rope_parameters"):
             cfg.rope_parameters = params
         else:
@@ -58,8 +58,8 @@ def load_model(method, factor, device):
             cfg.rope_scaling = {k: v for k, v in params.items() if k != "rope_theta"} or None
             if method == "ntk":
                 cfg.rope_scaling = None
-        cfg.max_position_embeddings = int(TRAINED_CTX * max(factor, 1))
-    model = AutoModelForCausalLM.from_pretrained(MODEL, config=cfg, torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+        cfg.max_position_embeddings = int(trained_ctx * max(factor, 1))
+    model = AutoModelForCausalLM.from_pretrained(model_name, config=cfg, torch_dtype=torch.float16 if device == "cuda" else torch.float32,
                                                  attn_implementation="sdpa").to(device).eval()
     return model
 
@@ -82,22 +82,20 @@ def main():
     ap.add_argument("--lengths", type=int, nargs="+", default=[2048, 4096, 8192, 16384])
     ap.add_argument("--factors", type=float, nargs="+", default=[2, 4, 8])
     ap.add_argument("--windows", type=int, default=4, help="windows per length")
-    ap.add_argument("--model", default=MODEL)
-    ap.add_argument("--trained-ctx", type=int, default=TRAINED_CTX)
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--trained-ctx", type=int, default=DEFAULT_TRAINED_CTX)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
-    global MODEL, TRAINED_CTX
-    MODEL, TRAINED_CTX = a.model, a.trained_ctx
     seed_all(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(MODEL)
+    tok = AutoTokenizer.from_pretrained(a.model)
     ids = load_tokens(tok, max(a.lengths) * a.windows)
     print(f"{len(ids)} tokens available")
     rows = []
     configs = [("none", 1)] + [(m, f) for f in a.factors for m in ("pi", "ntk", "yarn")]
     for method, factor in configs:
-        model = load_model(method, factor, device)
+        model = load_model(a.model, a.trained_ctx, method, factor, device)
         for L in a.lengths:
             n = min(a.windows, len(ids) // L)
             if n == 0:
@@ -109,10 +107,10 @@ def main():
         del model; torch.cuda.empty_cache()
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "results.json").write_text(json.dumps(rows, indent=1))
-    write_report(rows, a.lengths)
+    write_report(rows, a.lengths, a.trained_ctx)
 
 
-def write_report(rows, lengths):
+def write_report(rows, lengths, trained_ctx):
     import matplotlib; matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     labels = sorted({(r["method"], r["factor"]) for r in rows}, key=lambda x: (x[1], x[0]))
@@ -126,7 +124,7 @@ def write_report(rows, lengths):
                 continue
             pts = sorted((r["length"], r["ppl"]) for r in rows if r["method"] == m and r["factor"] == f)
             ax.plot(*zip(*pts), marker="o", label=m)
-        ax.axvline(TRAINED_CTX, color="grey", ls="--", lw=1)
+        ax.axvline(trained_ctx, color="grey", ls="--", lw=1)
         ax.set_xscale("log", base=2); ax.set_yscale("log"); ax.set_title(f"scaling factor {fac:g}")
         ax.set_xlabel("tokens"); ax.legend()
     axes[0].set_ylabel("perplexity (lower is better)")
