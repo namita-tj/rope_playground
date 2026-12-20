@@ -136,8 +136,26 @@ Colab (T4 runtime, about 15-25 min):
 ```
 Then download `results/qwen/` and commit it.
 
-**Results:** _pending a Colab run, table goes here (`results/qwen/results.md`, plot `results/qwen/perplexity_vs_length.png`)._
-**Limitations:** one model, one text source, a handful of windows, one seed.
+**Results** (perplexity, lower is better; TinyLlama-1.1B trained on 2048 tokens; no fine-tuning; 4 windows per length, one seed). Full table: [`results/qwen/results.md`](results/qwen/results.md).
+
+| Method | factor | 2048 (1×) | 4096 (2×) | 8192 (4×) | 16384 (8×) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| no scaling | - | 9.20 | 119.0 | 1147.8 | 3549.7 |
+| PI | 8 | 286.1 | 232.1 | 218.2 | 240.1 |
+| NTK | 8 | 10.74 | 8.12 | 8.36 | 86.97 |
+| **YaRN** | 8 | 10.39 | 8.07 | 8.47 | **10.77** |
+
+(Factors 2 and 4 are in the full table.) <img src="results/qwen/perplexity_vs_length.png" width="100%" alt="Perplexity against length on TinyLlama for each scaling method">
+
+**Takeaways**
+- Unscaled, the model falls apart as soon as it passes its training length (9.2 to 119 at 2×, 3550 at 8×).
+- With the factor set to the target length, YaRN stays usable all the way to 8× (10.77) with no fine-tuning, and it is the best at every length at factor 8.
+- NTK is close up to about the factor times the training length, then degrades (86.97 at 16k with factor 8, versus 10.77 for YaRN). The same pattern shows at factors 2 and 4.
+- PI without fine-tuning is poor everywhere. It already costs a lot at the trained length (24 to 286) because it squeezes neighbouring tokens together.
+- A factor too small for the length does not help: factor 2 at 8k or 16k is still bad for every method.
+- The ordering (YaRN best, then NTK, PI worst without fine-tuning) matches the tiny-GPT study above.
+
+**Limitations:** one model, one text source (WikiText-103), 4 windows per length and one seed, so treat the gaps between close numbers as noise. Each length uses different text windows, so perplexity is only comparable within a length, not across. Perplexity is not the same as a task such as retrieval at long range.
 
 ### ✅ What it can and can't tell you
 | Shows | Doesn't show |
