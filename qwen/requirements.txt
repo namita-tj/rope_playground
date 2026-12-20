@@ -1,0 +1,5 @@
+transformers>=5.0
+datasets
+accelerate
+matplotlib
+torch

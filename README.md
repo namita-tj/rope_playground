@@ -124,6 +124,20 @@ slow the clock down so those angles look familiar again.
 - **My attention equals PyTorch's built-in `scaled_dot_product_attention`**, with and without RoPE and masking.
 - **The causal mask hides the future:** changing the last word never changes earlier outputs.
 
+### 🦙 Does it hold on a real model? (Qwen2.5-0.5B)
+`qwen/eval_qwen.py` measures perplexity on WikiText-103 at several lengths for no scaling, Position Interpolation, NTK and YaRN (factors 2 and 4) on the real Qwen2.5-0.5B (trained context 32,768). PI and YaRN use Hugging Face's `rope_scaling`; static NTK is done by raising `rope_theta` with the same formula as `positional_encodings.py`. Logits are computed in chunks so 32k tokens fit on a T4.
+
+Run it on a free Colab T4 (about 30-45 min; lengths 2k, 8k, 32k, 7 configs, 4 windows each):
+```
+!git clone https://github.com/namita-tj/rope_playground && cd rope_playground
+!pip install -q -r qwen/requirements.txt
+!python qwen/eval_qwen.py --lengths 2048 8192 32768 --factors 2 4
+```
+Then download `results/qwen/` and commit it. To test beyond the trained length (65,536 tokens) use an A100 or add `--lengths 65536 --windows 2`.
+
+**Results:** _pending a Colab run, table goes here (`results/qwen/results.md`, plot `results/qwen/perplexity_vs_length.png`)._
+**Limitations:** one model, one text source, a handful of windows, one seed.
+
 ### ✅ What it can and can't tell you
 | Shows | Doesn't show |
 | --- | --- |
